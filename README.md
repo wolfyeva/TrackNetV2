@@ -1,113 +1,101 @@
 # TrackNetV2
 
-This PyTorch implementation tracks the shuttlecock in badminton videos. It predicts a heatmap per frame and exports `Frame,Visibility,X,Y`.
+Track a badminton shuttlecock with PyTorch. Given an MP4 or AVI video, TrackNetV2 writes an annotated video and a CSV with one row per frame.
 
-## Pretrained weights
+[Quick start](#quick-start) · [Pretrained weights](#pretrained-weights) · [Example CSV](examples/rally_ball.csv) · [Training and evaluation](docs/training.md) · [Labeling tool](#labeling-tool)
 
-**[Download model_best.pt from Google Drive](https://drive.google.com/file/d/1j7dbhtquq6A7W3qPqKMfxC0ot8GjL3dS/view?usp=drivesdk)** and save it as `models/model_best.pt`. Use the download button in Drive. Keep the file intact even if the preview shows a ZIP archive. The small `empty_model.pt` file in this repository is a placeholder.
+![Predicted path in image coordinates. The shuttlecock was detected in frames 0 through 55 of a 61-frame clip.](docs/trajectory.svg)
 
-| Check | Expected value |
-| --- | --- |
-| Model | TrackNetV2, 3 input frames, 2D |
-| File size | 40,673,756 bytes |
-| SHA-256 | `8700f178d5ead50c7872c76013f8fc21cc0b485436bf5756bb5a7dfd48a1a4d0` |
+The plot shows model predictions from a single clip. The five frames without a detection are kept in the CSV. This example illustrates the output format and does not measure accuracy.
 
-This compact checkpoint contains the learned model state and the parameters needed for inference and evaluation. To resume training, use the full `model_cur.pt` from your own training run.
+## Quick start
 
-Verify the download in PowerShell with `Get-FileHash .\models\model_best.pt -Algorithm SHA256` or on Linux with `sha256sum models/model_best.pt`.
+You need an NVIDIA GPU and a CUDA-enabled build of PyTorch for prediction. Use an MP4 or AVI video. TrackNetV2 maps each axis back to the original frame dimensions, including for 4:3 and portrait videos.
 
-## Environment
-
-Run the commands from the repository root. Training, evaluation and prediction use an NVIDIA GPU with CUDA-enabled PyTorch. The Windows smoke test used Python 3.9.12 and PyTorch 2.2.1 with CUDA 11.8. Install a compatible [PyTorch build](https://pytorch.org/get-started/locally/) first, then install the remaining packages.
+### 1. Set up the environment
 
 ```shell
-python -m pip install numpy pandas opencv-python Pillow matplotlib tqdm
+git clone https://github.com/wolfyeva/TrackNetV2.git
+cd TrackNetV2
+```
+
+In a fresh Python environment, install [PyTorch with CUDA](https://pytorch.org/get-started/locally/) for your GPU. Install the remaining packages and check that Python can see the GPU.
+
+```shell
+python -m pip install -r requirements.txt
 python -c "import torch; print(torch.cuda.is_available())"
 ```
 
-Check that the second command prints `True` before running the GPU scripts.
+The check should print `True`. See the [tested environment](docs/training.md#tested-environment) if you need a version reference.
 
-## Predict a video
+### 2. Download the checkpoint
 
-Replace `test.mp4` with your video. You can skip dataset preparation for prediction. Quote paths containing spaces, for example `--video_file "D:\Badminton clips\test.mp4"` in PowerShell.
+[Download **model_best.pt**](https://drive.google.com/file/d/1j7dbhtquq6A7W3qPqKMfxC0ot8GjL3dS/view?usp=drivesdk) and save it as `models/model_best.pt`. Keep it as a single file even if Drive shows an archive preview.
+
+### 3. Track a video
+
+Put a video named `rally.mp4` in the repository root. Prediction does not require a labeled dataset. Run this command from the same directory.
 
 ```shell
-python predict.py --video_file test.mp4 --model_file models/model_best.pt --batch_size 1 --save_dir prediction
-python show_trajectory.py --video_file test.mp4 --csv_file prediction/test_ball.csv --save_dir prediction
+python predict.py --video_file rally.mp4 --batch_size 1 --save_dir prediction
 ```
 
-The first command writes `prediction/test_pred.mp4` and `prediction/test_ball.csv`. The second draws the trajectory in `prediction/test_traj.mp4`.
+| Output | Contents |
+| --- | --- |
+| `prediction/rally_pred.mp4` | A red marker at each predicted position |
+| `prediction/rally_ball.csv` | Zero-based frame index, detection flag and pixel coordinates |
+
+To draw the recent trajectory, run the following command. It creates `prediction/rally_traj.mp4`.
+
+```shell
+python show_trajectory.py --video_file rally.mp4 --csv_file prediction/rally_ball.csv --save_dir prediction
+```
+
+If your video is named `match.mp4`, use `prediction/match_ball.csv` in the second command. Quote paths that contain spaces.
+
+## Reading the CSV
+
+These consecutive rows from the [example CSV](examples/rally_ball.csv) show the transition from a detection to a missing detection.
+
+```csv
+Frame,Visibility,X,Y
+54,1,830,405
+55,1,830,405
+56,0,0,0
+57,0,0,0
+```
+
+When `Visibility` is `1`, `X` and `Y` give the predicted center in pixels, measured right and down from the upper-left corner. When `Visibility` is `0`, ignore the coordinate fields. A detection at the origin is recorded as `1,0,0` in the last three columns.
+
+## Pretrained weights
+
+The [three-frame checkpoint](https://drive.google.com/file/d/1j7dbhtquq6A7W3qPqKMfxC0ot8GjL3dS/view?usp=drivesdk) contains the model state and the parameters for inference and evaluation. To resume training, use a full checkpoint from your own run.
+
+- Size is **40,673,756 bytes**.
+- SHA-256 is `8700f178d5ead50c7872c76013f8fc21cc0b485436bf5756bb5a7dfd48a1a4d0`.
+
+Check the download with `Get-FileHash .\models\model_best.pt -Algorithm SHA256` in PowerShell or `sha256sum models/model_best.pt` on Linux.
 
 ## Labeling tool
 
-[Download `label_tool.py` from Google Drive](https://drive.google.com/file/d/1TsGwKVSIVOrMeGZO35G6E4fY92gdPkFz/view?usp=drivesdk). Use this file link in place of the old folder link in the [labeling guide](https://hackmd.io/CQmL6OKKSGKY9xUvU8n0iQ).
+[Download label_tool.py](https://drive.google.com/file/d/1TsGwKVSIVOrMeGZO35G6E4fY92gdPkFz/view?usp=drivesdk). This single-file download replaces the old folder link in the [labeling guide](https://hackmd.io/CQmL6OKKSGKY9xUvU8n0iQ).
 
-With OpenCV and pandas installed, run the following command from the folder containing the script and your video.
-
-```shell
-python label_tool.py 1_01_00.mp4
-```
-
-The tool uses `1_01_00_ball.csv` alongside the video. For training, place that CSV in the match's `csv/` folder as shown below.
+Run `python label_tool.py 1_01_00.mp4` from the directory containing the script and the video. See [dataset preparation](docs/training.md#dataset-layout) for where to put `1_01_00_ball.csv`.
 
 ### Does TrackNetV2 detect Hit, Land or Serve?
 
-No. The labeling tool can record these annotations in the `Event` column. The [dataset loader](dataset.py) uses `Frame` to select images and `X`, `Y` and `Visibility` to build the target heatmaps. It ignores `Event`. The [prediction script](predict.py) outputs one row per frame with `Frame,Visibility,X,Y`.
+No. The tool can record an `Event` annotation. The [dataset loader](dataset.py) uses the coordinates and visibility to build a heatmap for each frame. The [prediction script](predict.py) exports only `Frame,Visibility,X,Y`.
 
-## Prepare the training and test data
+## Windows paths and cached indexes
 
-See the [dataset description](https://hackmd.io/Nf8Rh1NrSrqNUzmO0sQKZw). Set `data_dir` in `utils.py` if your root differs from the layout below. On Windows, use a raw string such as `data_dir = r"D:\Badminton data\TrackNetV2_Dataset"` or use forward slashes.
+Windows paths can use either slash. If you see a `parse.parse` error, update to the latest `dataset.py`. When moving a dataset or changing labels, [rebuild the generated indexes](docs/training.md#windows-paths-and-cached-indexes).
 
-```text
-TrackNetV2_Dataset/
-├── train/
-│   └── match1/
-│       ├── video/
-│       │   └── 1_01_00.mp4
-│       ├── csv/
-│       │   └── 1_01_00_ball.csv
-│       └── frame/                 (generated)
-│           └── 1_01_00/
-│               ├── 0.png
-│               ├── 1.png
-│               └── ...
-└── test/
-    └── match1/                    (same layout)
-```
+## Tests and support
 
-Use one `match<number>` directory per match. Each video needs a matching `<rally>_ball.csv` with integer frame numbers starting at zero, one row per frame and the columns `Frame,Visibility,X,Y`. The earlier folder names `rally_video/` and `ball_trajectory/` also work. If both layouts exist, the loader prefers videos under `video/` and checks `csv/` first for each label file.
+With PyTorch and the packages above installed, run the dataset, coordinate mapping and training resume tests on CPU without downloading videos or weights.
 
 ```shell
-python preprocess.py
+python -m unittest discover -s tests -v
 ```
 
-This extracts missing PNGs in both splits. Skip it if your frames are already prepared. If you replace a video, move the old rally's frame directory aside before extracting it again.
-
-## Train
-
-```shell
-python train.py --num_frame 3 --epochs 30 --batch_size 1 --learning_rate 0.001 --save_dir exp
-```
-
-Increase the batch size if GPU memory allows. To continue a run, keep `exp/model_cur.pt` and specify the desired total number of epochs.
-
-```shell
-python train.py --epochs 60 --save_dir exp --resume_training
-```
-
-### Windows paths and cached indexes
-
-- Use native paths with backslashes or forward slashes. Windows runs the data loaders in the main process to avoid spawning the training script recursively.
-- If you see `cannot unpack non-iterable NoneType object` at `parse.parse`, make sure you are running the updated `dataset.py`. It uses `pathlib` to read the match and rally names.
-- After changing the labels, moving data or upgrading an old index, move the generated `f*_s*_train.npz` and `f*_s*_test.npz` files out of the dataset root. The next run builds fresh indexes. Keep your PNGs, videos and CSV files. Use a fresh evaluation output directory when the indexes change.
-- Run `python -m unittest discover -s tests -v` to check path handling and index creation on CPU without downloading the weights or dataset.
-
-## Evaluate and inspect one rally
-
-Run the first command on the train and test sets. The optional second command analyzes errors from the same output directory. The third displays one labeled rally, so replace its path with a directory that exists in your dataset.
-
-```shell
-python evaluation.py --batch_size 1 --model_file models/model_best.pt --save_dir models/eval
-python evaluation.py --batch_size 1 --model_file models/model_best.pt --save_dir models/eval --analyze
-python show_rally.py --frame_dir TrackNetV2_Dataset/test/match1/frame/1_01_00 --model_file models/model_best.pt --batch_size 1 --output_mode both --save_dir models/eval
-```
+For training, resuming or evaluating a model, see the [training guide](docs/training.md). For a bug report, [open an issue](https://github.com/wolfyeva/TrackNetV2/issues/new) with your OS, Python and PyTorch versions, the command, and the full error. Remove private paths or identifiers first.

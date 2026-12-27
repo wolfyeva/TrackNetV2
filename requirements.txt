@@ -1,0 +1,7 @@
+# Install PyTorch separately for your CPU or CUDA environment.
+numpy
+opencv-python
+pandas
+Pillow
+matplotlib
+tqdm

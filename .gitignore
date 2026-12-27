@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Local datasets and checkpoints
+/TrackNetV2_Dataset/
+/*.mp4
+/*.avi
+*.pt
+*.pth
+*.npz
+
+# Generated outputs
+/exp/
+/exp_debug/
+/prediction/
+/pred_result/
+/runs/
+/models/eval/
+/output/

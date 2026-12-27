@@ -6,7 +6,7 @@ import numpy as np
 
 import torch
 
-from utils import HEIGHT, WIDTH, get_frame_unit, get_model, get_object_center
+from utils import HEIGHT, WIDTH, frame_coordinates, get_frame_unit, get_model, get_object_center
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--video_file', type=str, required=True)
@@ -57,7 +57,6 @@ h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 frame_count = 0
 if not cap.isOpened():
     raise OSError(f'Cannot open video: {video_file}')
-ratio = h / HEIGHT
 out = cv2.VideoWriter(out_video_file, fourcc, fps, (w, h))
 
 if not out.isOpened():
@@ -86,11 +85,10 @@ try:
         h_pred = h_pred.reshape(-1, HEIGHT, WIDTH)
         for i in range(count):
             img = frame_queue[i].copy()
-            cx_pred, cy_pred = get_object_center(h_pred[i])
-            cx_pred, cy_pred = int(ratio*cx_pred), int(ratio*cy_pred)
-            vis = 1 if cx_pred > 0 and cy_pred > 0 else 0
+            cx_pred, cy_pred = frame_coordinates(*get_object_center(h_pred[i]), w, h)
+            vis = int(h_pred[i].any())
             f.write(f'{frame_count+i},{vis},{cx_pred},{cy_pred}\n')
-            if cx_pred != 0 or cy_pred != 0:
+            if vis:
                 cv2.circle(img, (cx_pred, cy_pred), 5, (0, 0, 255), -1)
             out.write(img)
         frame_count += count

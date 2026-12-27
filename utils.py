@@ -400,11 +400,7 @@ def get_frame_unit(frame_list, num_frame):
             frames - A tf.Tensor of a mini batch input sequence
     """
     batch = []
-    # Get the resize scaler
-    h, w, _ = frame_list[0].shape
-    h_ratio = h / HEIGHT
-    w_ratio = w / WIDTH
-    
+
     def get_unit(frame_list):
         """ Generate an input sequence from frame pathes and labels.
 
@@ -432,6 +428,11 @@ def get_frame_unit(frame_list, num_frame):
 
     batch = np.array(batch)
     return torch.FloatTensor(batch)
+
+def frame_coordinates(x, y, width, height):
+    """Undo the independent X and Y resizing to the network's heatmap."""
+    return int(x * (width / WIDTH)), int(y * (height / HEIGHT))
+
 
 def get_object_center(heatmap):
     """ Get coordinates from the heatmap.
@@ -462,20 +463,24 @@ def get_object_center(heatmap):
     
     return int((target[0] + target[2] / 2)), int((target[1] + target[3] / 2))
 
-def get_pred_type(cx_pred, cy_pred, cx, cy, tolerance):
+def get_pred_type(cx_pred, cy_pred, cx, cy, tolerance, *, pred_has_ball=None, gt_has_ball=None):
     """ Get the result type of the prediction.
 
         args:
             cx_pred, cy_pred - ints specifying the predicted coordinates
             cx, cy - ints specifying the ground-truth coordinates
-            tolerance - A int speicfying the tolerance for FP1
+            tolerance - Maximum distance in heatmap pixels for a true positive
+            pred_has_ball, gt_has_ball - Optional heatmap visibility flags to
+                distinguish a visible point at the origin from a missing point
 
         returns:
             A str specifying the result type of the prediction
     """
-    pred_has_ball = False if (cx_pred == 0 and cy_pred == 0) else True
-    gt_has_ball = False if (cx == 0 and cy == 0) else True
-    if  not pred_has_ball and not gt_has_ball:
+    if pred_has_ball is None:
+        pred_has_ball = (cx_pred, cy_pred) != (0, 0)
+    if gt_has_ball is None:
+        gt_has_ball = (cx, cy) != (0, 0)
+    if not pred_has_ball and not gt_has_ball:
         return 'TN'
     elif pred_has_ball and not gt_has_ball:
         return 'FP2'
