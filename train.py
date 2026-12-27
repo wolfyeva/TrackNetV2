@@ -60,8 +60,8 @@ print(f'Data dir: {data_dir}')
 print(f'Data input type: {input_type}')
 train_dataset = Badminton_Dataset(root_dir=data_dir, split='train', mode=input_type, num_frame=num_frame, slideing_step=1, debug=debug)
 eval_test_dataset = Badminton_Dataset(root_dir=data_dir, split='test', mode=input_type, num_frame=num_frame, slideing_step=num_frame, debug=debug)
-train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=batch_size, drop_last=True, pin_memory=True)
-eval_loader = DataLoader(eval_test_dataset, batch_size=batch_size, shuffle=False, num_workers=batch_size, drop_last=False, pin_memory=True)
+train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=loader_workers(batch_size), drop_last=True, pin_memory=True)
+eval_loader = DataLoader(eval_test_dataset, batch_size=batch_size, shuffle=False, num_workers=loader_workers(batch_size), drop_last=False, pin_memory=True)
 
 # create model
 model = get_model(model_name, num_frame, input_type).cuda()

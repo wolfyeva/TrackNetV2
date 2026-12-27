@@ -1,131 +1,80 @@
-import os
-import cv2
-import parse
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+from PIL import Image
 from tqdm import tqdm
 from torch.utils.data import Dataset
-from tensorflow.keras.preprocessing.image import img_to_array, array_to_img, load_img
 
-from utils import *
+from utils import data_dir, label_path, match_dirs, rally_parts
 
 
 class Badminton_Dataset(Dataset):
     def __init__(self, root_dir=data_dir, split='train', mode='2d', num_frame=3, slideing_step=1, frame_dir=None, debug=False):
-        """
-        Args:
-            csv_file (string): Path to the csv file with annotations.
-            root_dir (string): Directory with all the images.
-            transform (callable, optional): Optional transform to be applied
-                on a sample.
-        """
+        """Load a train/test split, or a single match/frame/rally directory."""
         self.HEIGHT = 288
         self.WIDTH = 512
         self.mag = 1
         self.sigma = 2.5
 
-        self.root_dir = root_dir
+        self.root_dir = Path(root_dir)
         self.split = split
         self.mode = mode
         self.num_frame = num_frame
         self.slideing_step = slideing_step
 
-        if not os.path.exists(os.path.join(self.root_dir, f'f{self.num_frame}_s{self.slideing_step}_{self.split}.npz')):
-            self._gen_frame_files()
-        data_dict = np.load(os.path.join(self.root_dir, f'f{self.num_frame}_s{self.slideing_step}_{self.split}.npz'))
-        
+        if frame_dir:
+            # Showing one rally does not require a training set or its index.
+            self.frame_files, self.coordinates, self.visibility = self._sequences([Path(frame_dir)])
+            return
+
+        cache = self.root_dir / f'f{num_frame}_s{slideing_step}_{split}.npz'
+        self.frame_files = []
+        if cache.is_file():
+            with np.load(cache) as data:
+                self.frame_files = data['filename']
+                self.coordinates = data['coordinates']
+                self.visibility = data['visibility']
+        # An unsuccessful run or a moved dataset can leave unusable cached paths.
+        if len(self.frame_files) == 0 or not Path(self.frame_files[0, 0]).is_file():
+            self.frame_files, self.coordinates, self.visibility = self._sequences(self._get_rally_dirs())
+            np.savez(cache, filename=self.frame_files, coordinates=self.coordinates, visibility=self.visibility)
+
         if debug:
-            num_debug = 256
-            self.frame_files = data_dict['filename'][:num_debug] # (N, 3)
-            self.coordinates = data_dict['coordinates'][:num_debug] # (N, 3, 2)
-            self.visibility = data_dict['visibility'][:num_debug] # (N, 3)
-        elif frame_dir:
-            self.frame_files, self.coordinates, self.visibility = self._gen_frame_unit(frame_dir)
-        else:
-            self.frame_files = data_dict['filename'] # (N, 3)
-            self.coordinates = data_dict['coordinates'] # (N, 3, 2)
-            self.visibility = data_dict['visibility'] # (N, 3)
+            self.frame_files = self.frame_files[:256]
+            self.coordinates = self.coordinates[:256]
+            self.visibility = self.visibility[:256]
 
     def _get_rally_dirs(self):
-        match_dirs = list_dirs(os.path.join(self.root_dir, self.split))
-        match_dirs = sorted(match_dirs, key=lambda s: int(s.split('match')[-1]))
-        rally_dirs = []
-        for match_dir in match_dirs:
-            rally_dir = list_dirs(os.path.join(match_dir, 'frame'))
-            rally_dirs.extend(rally_dir)
-        
-        return rally_dirs
+        dirs = []
+        for match in match_dirs(self.root_dir, self.split):
+            frame_root = match / 'frame'
+            if not frame_root.is_dir():
+                raise FileNotFoundError(f'Missing {frame_root}. Run preprocess.py first.')
+            dirs.extend(sorted(p for p in frame_root.iterdir() if p.is_dir()))
+        return dirs
 
-    def _gen_frame_files(self):
-        rally_dirs = self._get_rally_dirs()
-        frame_files = np.array([]).reshape(0, self.num_frame)
-        coordinates = np.array([], dtype=np.float32).reshape(0, self.num_frame, 2)
-        visibility = np.array([], dtype=np.float32).reshape(0, self.num_frame)
+    def _sequences(self, dirs):
+        filenames, coordinates, visibility = [], [], []
+        for rally in tqdm(dirs):
+            match, rally_id = rally_parts(rally)
+            labels = pd.read_csv(label_path(match, rally_id), encoding='utf8').sort_values('Frame').fillna(0)
+            # Store strings, not Path objects, so np.load never needs pickle.
+            files = [str(rally / f'{i}.png') for i in labels['Frame']]
+            present = [Path(path).is_file() for path in files]
+            xy = labels[['X', 'Y']].to_numpy(dtype=np.float32)
+            vis = labels['Visibility'].to_numpy(dtype=np.float32)
+            for start in range(0, len(files) - self.num_frame + 1, self.slideing_step):
+                end = start + self.num_frame
+                if all(present[start:end]):
+                    filenames.append(files[start:end])
+                    coordinates.append(xy[start:end])
+                    visibility.append(vis[start:end])
 
-        # Generate input sequences from each rally
-        for rally_dir in tqdm(rally_dirs):
-            match_dir, rally_id = parse.parse('{}/frame/{}', rally_dir)
-            csv_file = os.path.join(match_dir, 'csv', f'{rally_id}_ball.csv')
-            try:
-                label_df = pd.read_csv(csv_file, encoding='utf8').sort_values(by='Frame').fillna(0)
-            except:
-                print(f'Label file {rally_id}_ball.csv not found.')
-                continue
-            
-            frame_file = np.array([os.path.join(rally_dir, f'{f_id}.png') for f_id in label_df['Frame']])
-            x, y, vis = np.array(label_df['X']), np.array(label_df['Y']), np.array(label_df['Visibility'])
-            assert len(frame_file) == len(x) == len(y) == len(vis)
-
-            # Sliding on the frame sequence
-            for i in range(0, len(frame_file)-self.num_frame, self.slideing_step):
-                tmp_frames, tmp_coor, tmp_vis = [], [], []
-                # Construct a single input sequence
-                for f in range(self.num_frame):
-                    if os.path.exists(frame_file[i+f]):
-                        tmp_frames.append(frame_file[i+f])
-                        tmp_coor.append((x[i+f], y[i+f]))
-                        tmp_vis.append(vis[i+f])
-                    else:
-                        break
-                    
-                if len(tmp_frames) == self.num_frame:
-                    assert len(tmp_frames) == len(tmp_coor) == len(tmp_vis)
-                    frame_files = np.concatenate((frame_files, [tmp_frames]), axis=0)
-                    coordinates = np.concatenate((coordinates, [tmp_coor]), axis=0)
-                    visibility = np.concatenate((visibility, [tmp_vis]), axis=0)
-        
-        np.savez(os.path.join(self.root_dir, f'f{self.num_frame}_s{self.slideing_step}_{self.split}.npz'), filename=frame_files, coordinates=coordinates, visibility=visibility)
-
-    def _gen_frame_unit(self, frame_dir):
-        frame_files = np.array([]).reshape(0, self.num_frame)
-        coordinates = np.array([], dtype=np.float32).reshape(0, self.num_frame, 2)
-        visibility = np.array([], dtype=np.float32).reshape(0, self.num_frame)
-        
-        match_dir, rally_id = parse.parse('{}/frame/{}', frame_dir)
-        csv_file = f'{match_dir}/csv/{rally_id}_ball.csv'
-        label_df = pd.read_csv(csv_file, encoding='utf8').sort_values(by='Frame')
-        frame_file = np.array([f'{frame_dir}/{f_id}.png' for f_id in label_df['Frame']])
-        x, y, vis = np.array(label_df['X']), np.array(label_df['Y']), np.array(label_df['Visibility'])
-        assert len(frame_file) == len(x) == len(y) == len(vis)
-
-        # Sliding on the frame sequence
-        for i in range(0, len(frame_file)-self.num_frame, self.slideing_step):
-            tmp_frames, tmp_coor, tmp_vis = [], [], []
-            # Construct a single input sequence
-            for f in range(self.num_frame):
-                if os.path.exists(frame_file[i+f]):
-                    tmp_frames.append(frame_file[i+f])
-                    tmp_coor.append((x[i+f], y[i+f]))
-                    tmp_vis.append(vis[i+f])
-
-            # Append the input sequence
-            if len(tmp_frames) == self.num_frame:
-                assert len(tmp_frames) == len(tmp_coor) == len(tmp_vis)
-                frame_files = np.concatenate((frame_files, [tmp_frames]), axis=0)
-                coordinates = np.concatenate((coordinates, [tmp_coor]), axis=0)
-                visibility = np.concatenate((visibility, [tmp_vis]), axis=0)
-        
-        return frame_files, coordinates, visibility
+        if not filenames:
+            raise ValueError(f'No complete {self.num_frame}-frame sequences found. '
+                             'Check the numbered PNG files and the Frame column of the CSV.')
+        return np.asarray(filenames), np.asarray(coordinates), np.asarray(visibility)
 
     def _get_heatmap(self, cx, cy, visible):
         if not visible:
@@ -142,24 +91,25 @@ class Badminton_Dataset(Dataset):
 
     def __getitem__(self, idx):
         frame_file = self.frame_files[idx]
-        coors = self.coordinates[idx]
+        coors = self.coordinates[idx].astype(np.float32, copy=True)
         vis = self.visibility[idx]
 
         # Get the resize scaler
-        h, w, _ = cv2.imread(frame_file[0]).shape
+        with Image.open(frame_file[0]) as first:
+            w, h = first.size
         h_ratio, w_ratio = h / self.HEIGHT, w / self.WIDTH
 
         # Transform the coordinate
-        coors[:, 0] = coors[:, 0] / h_ratio
-        coors[:, 1] = coors[:, 1] / w_ratio
+        coors[:, 0] = coors[:, 0] / w_ratio
+        coors[:, 1] = coors[:, 1] / h_ratio
 
         if self.mode == '2d':
             frames = np.array([]).reshape(0, self.HEIGHT, self.WIDTH)
             heatmaps = np.array([]).reshape(0, self.HEIGHT, self.WIDTH)
 
             for i in range(self.num_frame):
-                img = load_img(frame_file[i])
-                img = img_to_array(img.resize(size=(self.WIDTH, self.HEIGHT)))
+                with Image.open(frame_file[i]) as src:
+                    img = np.asarray(src.convert('RGB').resize((self.WIDTH, self.HEIGHT)))
                 img = np.moveaxis(img, -1, 0)
                 frames = np.concatenate((frames, img), axis=0)
                 heatmap = self._get_heatmap(int(coors[i][0]), int(coors[i][1]), vis[i])
@@ -169,8 +119,8 @@ class Badminton_Dataset(Dataset):
             heatmaps = np.array([]).reshape(1, 0, self.HEIGHT, self.WIDTH)
 
             for i in range(self.num_frame):
-                img = load_img(frame_file[i])
-                img = img_to_array(img.resize(size=(self.WIDTH, self.HEIGHT)))
+                with Image.open(frame_file[i]) as src:
+                    img = np.asarray(src.convert('RGB').resize((self.WIDTH, self.HEIGHT)))
                 img = np.moveaxis(img, -1, 0) 
                 img = img.reshape(3, 1, self.HEIGHT, self.WIDTH)
                 frames = np.concatenate((frames, img), axis=1)

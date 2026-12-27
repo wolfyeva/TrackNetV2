@@ -2,8 +2,7 @@ import os
 import cv2
 import math
 import torch
-import parse
-import shutil
+from pathlib import Path
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -15,16 +14,45 @@ WIDTH = 512
 data_dir = 'TrackNetV2_Dataset'
 
 ###################################  Helper Functions ###################################
-def list_dirs(directory):
-    """ Extension of os.listdir which return the directory pathes including input directory.
+def match_dirs(root, split):
+    """Ignore unrelated files such as Windows desktop.ini."""
+    base = Path(root) / split
+    matches = [p for p in base.glob('match*') if p.is_dir() and p.name[5:].isdigit()]
+    if not matches:
+        raise FileNotFoundError(f'Expected match<number> directories under {base}')
+    return sorted(matches, key=lambda p: int(p.name[5:]))
 
-        args:
-            directory - A str of directory path
 
-        returns:
-            A list of directory pathes
-    """
-    return sorted([os.path.join(directory, path) for path in os.listdir(directory)])
+def rally_parts(frame_dir):
+    """Get the match directory and rally ID from a native directory path."""
+    path = Path(frame_dir)
+    if path.parent.name != 'frame' or not path.name:
+        raise ValueError(f'Expected <match>/frame/<rally>, got {path}')
+    return path.parent.parent, path.name
+
+
+def label_path(match, rally_id):
+    for folder in ('csv', 'ball_trajectory'):
+        path = match / folder / f'{rally_id}_ball.csv'
+        if path.is_file():
+            return path
+    raise FileNotFoundError(f'Missing {rally_id}_ball.csv under {match} (csv or ball_trajectory)')
+
+
+def video_files(match):
+    for folder in ('video', 'rally_video'):
+        directory = match / folder
+        if directory.is_dir():
+            videos = sorted(p for p in directory.iterdir() if p.is_file() and p.suffix.lower() == '.mp4')
+            if videos:
+                return videos
+    raise FileNotFoundError(f'No MP4 files under {match} (video or rally_video)')
+
+
+def loader_workers(batch_size):
+    # These scripts run at module scope. Spawned Windows workers would run them again.
+    return 0 if os.name == 'nt' else batch_size
+
 
 def get_model(model_name, num_frame, input_type):
     """ Create model by name and the configuration parameter.
@@ -144,62 +172,46 @@ def frame_first_Gray(input, input_type):
         return np.squeeze(input, axis=1)
 
 def get_num_frames(video_file):
-    """ Return the number of frames in the video.
+    """Count extracted PNGs in the corresponding rally directory."""
+    video = Path(video_file)
+    frame_dir = video.parent.parent / 'frame' / video.stem
+    return sum(p.is_file() for p in frame_dir.glob('*.png'))
 
-        args:
-            video_file - A str of video file path with format '{data_dir}/{split}/match{match_id}/video/{rally_id}.mp4
-
-        returns:
-            A int specifying the number of frames in the video
-    """
-    # video_file: 
-    assert video_file[-4:] == '.mp4'
-    match_dir, rally_id = parse.parse('{}/video/{}.mp4', video_file)
-    frame_dir = f'{match_dir}/frame/{rally_id}'
-    assert os.path.exists(frame_dir)
-
-    return len(os.listdir(frame_dir))
 
 def generate_frames(video_file):
-    """ Sample frames from the video.
+    """Extract missing numbered frames without deleting existing files."""
+    video = Path(video_file)
+    match = video.parent.parent
+    if video.parent.name not in ('video', 'rally_video') or video.suffix.lower() != '.mp4':
+        raise ValueError(f'Expected a rally video under video or rally_video, got {video}')
+    csv_file = label_path(match, video.stem)
+    if video.stem in ('.', '..'):
+        raise ValueError(f'Invalid rally name: {video}')
+    frame_dir = match / 'frame' / video.stem
+    frame_dir.mkdir(parents=True, exist_ok=True)
+    count = len(pd.read_csv(csv_file, encoding='utf8'))
+    if all((frame_dir / f'{i}.png').is_file() for i in range(count)):
+        return count
 
-        args:
-            video_file - A str of video file path with format '{data_dir}/{split}/match{match_id}/video/{rally_id}.mp4
-    """
+    cap = cv2.VideoCapture(str(video))
     try:
-        assert video_file[-4:] == '.mp4'
-        match_dir, rally_id = parse.parse('{}/video/{}.mp4', video_file)
-        csv_file = f'{match_dir}/csv/{rally_id}_ball.csv'
-        assert os.path.exists(video_file) and os.path.exists(csv_file)
-    except:
-        print(f'{video_file} no match csv file.')
-        return
+        if not cap.isOpened():
+            raise OSError(f'Cannot open video: {video}')
+        for i in range(count):
+            success, image = cap.read()
+            if not success:
+                raise OSError(f'Cannot read frame {i} of {count} from {video}')
+            output = frame_dir / f'{i}.png'
+            if not output.exists():
+                # Python file I/O supports Unicode paths on Windows.
+                ok, buf = cv2.imencode('.png', image, [cv2.IMWRITE_PNG_COMPRESSION, 0])
+                if not ok:
+                    raise OSError(f'Cannot encode {output}')
+                output.write_bytes(buf.tobytes())
+    finally:
+        cap.release()
+    return count
 
-    frame_dir = f'{match_dir}/frame/{rally_id}'
-    if not os.path.exists(frame_dir):
-        # Haven't process
-        os.makedirs(frame_dir)
-    else:
-        label_df = pd.read_csv(csv_file, encoding='utf8')
-        if len(list_dirs(frame_dir)) != len(label_df):
-            # Some error occur
-            shutil.rmtree(frame_dir)
-            os.makedirs(frame_dir)
-        else:
-            # Already processed.
-            return
-
-    label_df = pd.read_csv(csv_file, encoding='utf8')
-    cap = cv2.VideoCapture(video_file)
-    num_frames = 0
-    success = True
-
-    # Sample frames until video end or exceed the number of labels
-    while success and num_frames != len(label_df):
-        success, image = cap.read()
-        if success:
-            cv2.imwrite(f'{frame_dir}/{num_frames}.png', image, [cv2.IMWRITE_PNG_COMPRESSION, 0])
-            num_frames += 1
 
 def get_eval_frame_pathes(tuple_array, data):
     """ Get frame pathes according to the evaluation tuple results.
@@ -232,9 +244,9 @@ def get_eval_statistic(data_dir, path_list):
                 each pair specifying {'{match_id}_{rally_id}': path_count}
     """
     res_dict = {}
-    format_string = data_dir + '/{}/match{}/frame/{}/{}.png'
     for path in tqdm(path_list):
-        _, m_id, c_id, _ = parse.parse(format_string, path)
+        match, c_id = rally_parts(Path(path).parent)
+        m_id = match.name[len('match'):]
         key = f'{m_id}_{c_id}'
         if key not in res_dict.keys():
             res_dict[key] = 1
@@ -539,7 +551,7 @@ def plot_eval_statistic(FN_res, FP1_res, FP2_res, split, save_file, figsize=(12,
             save_file - A str specifying the save file name
             figsize - A tuple specifying the size of figure with shape (W, H)
     """
-    rally_key = sorted(FN_res.keys())
+    rally_key = sorted(set(FN_res) | set(FP1_res) | set(FP2_res))
     FN_list, FP1_list, FP2_list = [], [], []
     # Ensure every rally has value
     for k in rally_key:
@@ -565,7 +577,7 @@ def plot_eval_statistic(FN_res, FP1_res, FP2_res, split, save_file, figsize=(12,
     plt.title(f'{split} Set Error Analysis')
     plt.xlabel('clip label')
     plt.ylabel('frame count')
-    plt.ylim((0.,np.max(total_count)+60))
+    plt.ylim((0., np.max(total_count, initial=0) + 60))
     plt.bar(x_tick, FN_list, color='b', label='FN', width=width)
     plt.bar(x_tick, FP1_list, bottom=FN_list, color='g', label='FP1', width=width)
     plt.bar(x_tick, FP2_list, bottom=FN_list+FP1_list, color='r', label='FP2', width=width)

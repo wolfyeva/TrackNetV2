@@ -1,22 +1,19 @@
-import os
-import parse
-import argparse
-from utils import *
+from utils import data_dir, generate_frames, match_dirs, video_files
 
-for split in ['train', 'test']:
-    s_frame_count = 0
-    for match_dir in list_dirs(f'{data_dir}/{split}'):
-        match_name = match_dir.split('/')[-1]
-        video_files = list_dirs(f'{match_dir}/video')
-        m_frame_count = 0
-        for video_file in video_files:
-            generate_frames(video_file)
-            v_frame_count = get_num_frames(video_file)
-            video_name = video_file.split('/')[-1]
-            print(f'[{split} / {match_name} / {video_name}]\tvideo frames: {v_frame_count}')
-            m_frame_count += v_frame_count
 
-        print(f'[{split} / {match_name}]:\ttotal frames: {m_frame_count}')
-        s_frame_count += m_frame_count
-    
-    print(f'[{split}]:\ttotal frames: {s_frame_count}')
+def main():
+    for split in ('train', 'test'):
+        total = 0
+        for match in match_dirs(data_dir, split):
+            count = 0
+            for video in video_files(match):
+                frames = generate_frames(video)
+                print(f'[{split} / {match.name} / {video.name}]\tvideo frames: {frames}')
+                count += frames
+            print(f'[{split} / {match.name}]\ttotal frames: {count}')
+            total += count
+        print(f'[{split}]:\ttotal frames: {total}')
+
+
+if __name__ == '__main__':
+    main()

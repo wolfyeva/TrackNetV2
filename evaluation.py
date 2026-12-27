@@ -1,6 +1,5 @@
 import os
 import json
-import parse
 import argparse
 import numpy as np
 
@@ -12,7 +11,7 @@ from dataset import Badminton_Dataset
 from utils import *
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--model_file', type=str, default='TrackNetV2/model_best.pt')
+parser.add_argument('--model_file', type=str, default='models/model_best.pt')
 parser.add_argument('--batch_size', type=int, default=20)
 parser.add_argument('--tolerance', type=float, default=4)
 parser.add_argument('--save_dir', type=str, default='output')
@@ -24,14 +23,13 @@ model_file = args.model_file
 batch_size = args.batch_size
 tolerance = args.tolerance
 save_dir = args.save_dir
-ckpt_dir = model_file.split('/model')[0]
 debug = args.debug
 analyze = args.analyze
 
 if not os.path.exists(save_dir):
     os.makedirs(save_dir)
 
-checkpoint = torch.load(model_file)
+checkpoint = torch.load(model_file, map_location='cpu', weights_only=True)
 param_dict = checkpoint['param_dict']
 model_name = param_dict['model_name']
 num_frame = param_dict['num_frame']
@@ -44,8 +42,8 @@ if not analyze:
     print(f'Data input type: {input_type}')
     train_dataset = Badminton_Dataset(root_dir=data_dir, split='train', mode=input_type, num_frame=num_frame, slideing_step=1, debug=debug)
     test_dataset = Badminton_Dataset(root_dir=data_dir, split='test', mode=input_type, num_frame=num_frame, slideing_step=1, debug=debug)
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=False, num_workers=batch_size, drop_last=False)
-    test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False, num_workers=batch_size, drop_last=False)
+    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=False, num_workers=loader_workers(batch_size), drop_last=False)
+    test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False, num_workers=loader_workers(batch_size), drop_last=False)
 
     # Load model
     model = get_model(model_name, num_frame, input_type).cuda()
@@ -80,9 +78,9 @@ if not analyze:
         with open(f'{save_dir}/eval_res.json', 'w') as f:
             json.dump(res_dict, f, indent=2)
     
-    loss_list = checkpoint['loss_list']
-    test_acc_dict = checkpoint['test_acc']
-    plot_result(loss_list, None, test_acc_dict, num_frame, save_dir, model_name)
+    # Inference-only checkpoints omit the training history.
+    if 'loss_list' in checkpoint and 'test_acc' in checkpoint:
+        plot_result(checkpoint['loss_list'], None, checkpoint['test_acc'], num_frame, save_dir, model_name)
 
 else:
     # Gather statistic from evaluation results

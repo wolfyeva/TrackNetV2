@@ -1,21 +1,19 @@
 import os
+from pathlib import Path
 import cv2
-import json
-import parse
 import argparse
 import numpy as np
-import pandas as pd
 
 import torch
 from torch.utils.data import DataLoader
 
 from tqdm import tqdm
 from dataset import Badminton_Dataset
-from utils import *
+from utils import HEIGHT, frame_first_RGB, get_model, get_object_center, get_pred_type, loader_workers, rally_parts
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--model_file', type=str, default='TrackNetV2/model_best.pt')
-parser.add_argument('--frame_dir', type=str, default='')
+parser.add_argument('--model_file', type=str, default='models/model_best.pt')
+parser.add_argument('--frame_dir', type=str, required=True)
 parser.add_argument('--batch_size', type=int, default=4)
 parser.add_argument('--tolerance', type=float, default=4)
 parser.add_argument('--output_mode', type=str, default='frame', choices=['frame', 'heatmap', 'both'])
@@ -29,13 +27,14 @@ tolerance = args.tolerance
 output_mode = args.output_mode
 save_dir = args.save_dir
 
-checkpoint = torch.load(model_file)
+checkpoint = torch.load(model_file, map_location='cpu', weights_only=True)
 param_dict = checkpoint['param_dict']
 model_name = param_dict['model_name']
 num_frame = param_dict['num_frame']
 input_type = param_dict['input_type']
 
-_, match_id, rally_id = parse.parse('{}/match{}/frame/{}', frame_dir)
+match_dir, rally_id = rally_parts(frame_dir)
+match_id = match_dir.name[len('match'):]
 output_file = f'{save_dir}/m{match_id}_v{rally_id}.mp4'
 
 if not os.path.exists(save_dir):
@@ -43,17 +42,25 @@ if not os.path.exists(save_dir):
  
 # Load dataset
 dataset = Badminton_Dataset(frame_dir=frame_dir, mode=input_type, num_frame=num_frame, slideing_step=num_frame)
-data_loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=batch_size, drop_last=False)
+data_loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=loader_workers(batch_size), drop_last=False)
 
 # Load model
 model = get_model(model_name, num_frame, input_type).cuda()
 model.load_state_dict(checkpoint['model_state_dict'])
 model.eval()
 
+def read_frame(path):
+    # cv2.imread on Windows can fail on Unicode file names.
+    image = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise OSError(f'Cannot read frame: {path}')
+    return image
+
+
 # Video output configuration
 FPS = 5
 file_names = dataset.frame_files
-h, w, _ = cv2.imread(file_names[0][0]).shape
+h, w, _ = read_frame(file_names[0][0]).shape
 ratio = h / HEIGHT
 fourcc = cv2.VideoWriter_fourcc(*'mp4v')
 if output_mode == 'both':
@@ -83,7 +90,7 @@ for step, (i, x, y, c) in enumerate(data_prob):
             pred_type = get_pred_type(cx_pred, cy_pred, cx, cy, ratio*tolerance)
             if output_mode == 'frame':
                 file_path = file_names[step*batch_size + b][f]
-                img = cv2.imread(file_path)
+                img = read_frame(file_path)
                 if cx_pred != 0 or cy_pred != 0:
                     cv2.circle(img, (cx_pred, cy_pred), 5, (0, 0, 255), -1)
                 if cx != 0 or cy != 0:
@@ -100,8 +107,8 @@ for step, (i, x, y, c) in enumerate(data_prob):
             else: 
                 # both
                 file_path = file_names[step*batch_size + b][f]
-                _, _, frame_id = parse.parse('{}/frame/{}/{}.png', file_path)
-                frame = cv2.imread(file_path)
+                frame_id = Path(file_path).stem
+                frame = read_frame(file_path)
                 heatmap = np.repeat(y_pred[b][f][:, :, None], 3, axis=2)
                 heatmap = cv2.resize(heatmap, (w, h), interpolation=cv2.INTER_AREA)
                 

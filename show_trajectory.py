@@ -6,11 +6,10 @@ import numpy as np
 import pandas as pd
 from collections import deque
 from PIL import Image, ImageDraw
-from keras.models import *
-from utils import *
+from pathlib import Path
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--video_file', type=str)
+parser.add_argument('--video_file', type=str, required=True)
 parser.add_argument('--csv_file', type=str)
 parser.add_argument('--traj_len', type=int, default=8)
 parser.add_argument('--save_dir', type=str, default='prediction')
@@ -20,7 +19,8 @@ video_file = args.video_file
 csv_file = args.csv_file
 traj_len = args.traj_len
 save_dir = args.save_dir
-video_name = video_file.split('/')[-1][:-4]
+video_name = Path(video_file).stem
+Path(save_dir).mkdir(parents=True, exist_ok=True)
 output_video_file = f'{save_dir}/{video_name}_traj.mp4'
 
 # Read prediction result of the input video
