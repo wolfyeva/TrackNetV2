@@ -8,6 +8,8 @@ Track a badminton shuttlecock with PyTorch. Given an MP4 or AVI video, TrackNetV
 
 The plot shows model predictions from a single clip. The five frames without a detection are kept in the CSV. This example illustrates the output format and does not measure accuracy.
 
+Video inference now uses the same RGB channel order and image resizing as training. Running the same checkpoint may give different predictions from the earlier example above.
+
 ## Quick start
 
 You need an NVIDIA GPU and a CUDA-enabled build of PyTorch for prediction. Use an MP4 or AVI video. TrackNetV2 maps each axis back to the original frame dimensions, including for 4:3 and portrait videos.
@@ -66,6 +68,8 @@ Frame,Visibility,X,Y
 ```
 
 When `Visibility` is `1`, `X` and `Y` give the predicted center in pixels, measured right and down from the upper-left corner. When `Visibility` is `0`, ignore the coordinate fields. A detection at the origin is recorded as `1,0,0` in the last three columns.
+
+The trajectory renderer sorts rows by `Frame` and requires one row per video frame, starting at zero. It checks that visible coordinates are finite and leaves any previous output video in place if the CSV and video lengths differ.
 
 ## Pretrained weights
 

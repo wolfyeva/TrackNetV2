@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader
 
 from tqdm import tqdm
 from dataset import Badminton_Dataset
-from utils import (frame_coordinates, frame_first_Gray, frame_first_RGB, get_model,
+from utils import (frame_coordinates, frame_first_Gray, get_model,
                    get_object_center, get_pred_type, loader_workers, rally_parts)
 
 parser = argparse.ArgumentParser()
@@ -70,12 +70,11 @@ else:
 
 data_prob = tqdm(data_loader)
 for step, (i, x, y, c) in enumerate(data_prob):
-    x = x.float().cuda() #(N, 3*F, H, W)
+    x = x.float().cuda()
     with torch.no_grad():
         y_pred = model(x)
-    x, y = x.detach().cpu().numpy(), frame_first_Gray(y.numpy(), input_type)
-    x = frame_first_RGB(x, input_type)
-    y_pred = y_pred.detach().cpu().numpy()
+    y = frame_first_Gray(y.numpy(), input_type)
+    y_pred = frame_first_Gray(y_pred.cpu().numpy(), input_type)
     h_pred = y_pred > 0.5
     y_pred = y_pred * 255.
     h_pred = h_pred * 255.

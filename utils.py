@@ -391,43 +391,14 @@ def get_metric(TP, TN, FP1, FP2, FN):
 
 ##################################  Prediction Functions ##################################
 def get_frame_unit(frame_list, num_frame):
-    """ Sample frames from the video.
-
-        args:
-            frame_list - A str of video file path with format '{data_dir}/{split}/match{match_id}/video/{rally_id}.mp4
-
-        return:
-            frames - A tf.Tensor of a mini batch input sequence
-    """
-    batch = []
-
-    def get_unit(frame_list):
-        """ Generate an input sequence from frame pathes and labels.
-
-            args:
-                frame_list - A numpy.ndarray of single frame sequence with shape (F,)
-
-            returns:
-                frames - A numpy.ndarray of resized frames with shape (H, W, 3*F)
-        """
-        frames = np.array([]).reshape(0, HEIGHT, WIDTH)
-
-        # Process each frame in the sequence
-        for img in frame_list:
-            img = cv2.resize(img, (WIDTH, HEIGHT))
-            img = np.moveaxis(img, -1, 0)
-            frames = np.concatenate((frames, img), axis=0)
-        
-        return frames
-    
-    # Form a mini batch of input sequence
-    for i in range(0, len(frame_list), num_frame):
-        frames = get_unit(frame_list[i: i+num_frame])
-        frames /= 255.
-        batch.append(frames)
-
-    batch = np.array(batch)
-    return torch.FloatTensor(batch)
+    """Convert full groups of OpenCV frames to (batch, 3 * num_frame, H, W)."""
+    # Match the RGB channel order and Pillow resize used by Badminton_Dataset.
+    frames = []
+    for bgr in frame_list:
+        rgb = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+        frames.append(np.asarray(rgb.resize((WIDTH, HEIGHT))).transpose(2, 0, 1))
+    batch = np.stack(frames).reshape(-1, 3 * num_frame, HEIGHT, WIDTH)
+    return torch.from_numpy(batch).float().div_(255)
 
 def frame_coordinates(x, y, width, height):
     """Undo the independent X and Y resizing to the network's heatmap."""

@@ -59,7 +59,11 @@ class TrackNetV2(nn.Module):
         self.sigmoid = nn.Sigmoid()
 
     def forward(self, x):
-        """ model input shape: (F*3, 288, 512), output shape: (F, 288, 512) """
+        """Accept stacked RGB channels or the dataset's explicit frame axis."""
+        separate_frames = x.ndim == 5
+        if separate_frames:
+            # N,C,F,H,W -> N,F,C,H,W -> N,3*F,H,W, matching 2d training.
+            x = x.transpose(1, 2).flatten(1, 2)
         x1 = self.down_block_1(x)                                   # (64, 288, 512)
         x = nn.MaxPool2d((2, 2), stride=(2, 2))(x1)                 # (64, 144, 256)
         x2 = self.down_block_2(x)                                   # (128, 144, 256)
@@ -75,4 +79,5 @@ class TrackNetV2(nn.Module):
         x = self.up_block_3(x)                                      # (64, 288, 512)
         x = self.predictor(x)                                       # (3, 288, 512)
         x = self.sigmoid(x)
-        return  x
+        # The 3d dataset's target heatmaps have a singleton channel axis.
+        return x.unsqueeze(1) if separate_frames else x

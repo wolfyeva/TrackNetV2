@@ -28,13 +28,14 @@ class ResumeTests(unittest.TestCase):
     def load(self, name="cur"):
         return torch.load(self.root / f"model_{name}.pt", map_location="cpu", weights_only=True)
 
-    def run_training(self, epochs, scores, resume=False):
+    def run_training(self, epochs, scores, resume=False, batch_size=1):
         scores = iter(scores)
-        argv = ["train.py", "--epochs", str(epochs), "--batch_size", "1", "--save_dir", str(self.root)]
+        argv = ["train.py", "--epochs", str(epochs), "--batch_size", str(batch_size), "--save_dir", str(self.root)]
         if resume:
             argv.append("--resume_training")
 
-        def train(epoch, model, optimizer, *_):
+        def train(epoch, model, optimizer, loss_fn, loader, *_):
+            self.assertEqual(len(loader), 1)
             self.events.append(epoch)
             optimizer.zero_grad()
             model(torch.ones(1, 1)).sum().backward()
@@ -52,6 +53,10 @@ class ResumeTests(unittest.TestCase):
                                model_summary=lambda *_: None, plot_result=lambda *_: None,
                                train=train, evaluation=evaluate):
             runpy.run_path(str(Path(__file__).resolve().parents[1] / "train.py"), run_name="__main__")
+
+    def test_train_when_batch_is_larger_than_dataset(self):
+        self.run_training(1, [0.7], batch_size=10)
+        self.assertEqual(self.events, [0, "eval"])
 
     def test_resume_after_first_epoch_preserves_best(self):
         self.run_training(1, [0.8])

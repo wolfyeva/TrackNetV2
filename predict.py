@@ -15,6 +15,8 @@ parser.add_argument('--num_frame', type=int, default=3)
 parser.add_argument('--batch_size', type=int, default=10)
 parser.add_argument('--save_dir', type=str, default='pred_result')
 args = parser.parse_args()
+if args.batch_size < 1:
+    parser.error('--batch_size must be positive')
 
 video_file = args.video_file
 model_file = args.model_file
@@ -51,7 +53,7 @@ else:
 
 # Cap configuration
 cap = cv2.VideoCapture(video_file)
-fps = int(cap.get(cv2.CAP_PROP_FPS))
+fps = cap.get(cv2.CAP_PROP_FPS)
 w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
 h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 frame_count = 0

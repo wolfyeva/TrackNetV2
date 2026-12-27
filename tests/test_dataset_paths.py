@@ -10,7 +10,7 @@ from PIL import Image
 from torch.utils.data import DataLoader
 
 from dataset import Badminton_Dataset
-from utils import generate_frames, get_eval_statistic, get_num_frames, loader_workers, video_files
+from utils import generate_frames, get_eval_statistic, get_frame_unit, get_num_frames, loader_workers, video_files
 
 
 class DatasetPathTests(unittest.TestCase):
@@ -67,6 +67,18 @@ class DatasetPathTests(unittest.TestCase):
         np.testing.assert_allclose(first, [[[24, 16], [26, 18], [28, 20]]])
         np.testing.assert_array_equal(second, first)
         np.testing.assert_array_equal(dataset.coordinates[0], [[12, 8], [13, 9], [14, 10]])
+
+    def test_video_tensor_matches_training_rgb_and_resize(self):
+        frames, _, _ = self.make_rally()
+        images = []
+        for i in range(3):
+            rgb = np.zeros((144, 256, 3), dtype=np.uint8)
+            rgb[:, :100 + i, i] = 255
+            Image.fromarray(rgb).save(frames / f"{i}.png")
+            images.append(rgb[:, :, ::-1].copy())  # OpenCV video frames are BGR.
+        expected = Badminton_Dataset(root_dir=self.root)[0][1]
+        batch = get_frame_unit(images * 2, 3)
+        np.testing.assert_array_equal(batch.numpy(), np.stack([expected, expected]).astype("float32"))
 
     def test_single_rally_without_train_split(self):
         frames, _, _ = self.make_rally("test", "ball_trajectory", "rally_video")

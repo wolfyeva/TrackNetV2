@@ -44,6 +44,8 @@ This fills in missing PNGs for both splits. Skip it if the frames are ready. If 
 python train.py --num_frame 3 --epochs 30 --batch_size 1 --learning_rate 0.001 --save_dir exp
 ```
 
+By default, `--input_type 2d` stacks RGB frames into channels. With `--input_type 3d`, the dataset keeps a separate frame axis. TrackNetV2 stacks those frames in the same RGB order before applying its 2D convolutions and restores the frame axis for the loss. Both layouts use the same model weights.
+
 Start with a batch size of one and increase it if GPU memory allows. Keep `exp/model_cur.pt` to continue the run. Use `exp/model_best.pt` to evaluate the best checkpoint saved during training.
 
 ### Resume a run
