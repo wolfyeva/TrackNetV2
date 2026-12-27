@@ -1,6 +1,6 @@
 # TrackNetV2
 
-This PyTorch implementation tracks the shuttlecock in badminton videos. It predicts a heatmap per frame and exports `Frame,Visibility,X,Y`. The training targets are shuttlecock locations and visibility. Event labels such as Hit, Land and Serve are outside this model's output.
+This PyTorch implementation tracks the shuttlecock in badminton videos. It predicts a heatmap per frame and exports `Frame,Visibility,X,Y`.
 
 ## Pretrained weights
 
@@ -37,6 +37,22 @@ python show_trajectory.py --video_file test.mp4 --csv_file prediction/test_ball.
 ```
 
 The first command writes `prediction/test_pred.mp4` and `prediction/test_ball.csv`. The second draws the trajectory in `prediction/test_traj.mp4`.
+
+## Labeling tool
+
+[Download `label_tool.py` from Google Drive](https://drive.google.com/file/d/1TsGwKVSIVOrMeGZO35G6E4fY92gdPkFz/view?usp=drivesdk). Use this file link in place of the old folder link in the [labeling guide](https://hackmd.io/CQmL6OKKSGKY9xUvU8n0iQ).
+
+With OpenCV and pandas installed, run the following command from the folder containing the script and your video.
+
+```shell
+python label_tool.py 1_01_00.mp4
+```
+
+The tool uses `1_01_00_ball.csv` alongside the video. For training, place that CSV in the match's `csv/` folder as shown below.
+
+### Does TrackNetV2 detect Hit, Land or Serve?
+
+No. The labeling tool can record these annotations in the `Event` column. The [dataset loader](dataset.py) uses `Frame` to select images and `X`, `Y` and `Visibility` to build the target heatmaps. It ignores `Event`. The [prediction script](predict.py) outputs one row per frame with `Frame,Visibility,X,Y`.
 
 ## Prepare the training and test data
 
