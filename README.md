@@ -1,5 +1,7 @@
 # TrackNetV2
 
+[![CPU tests](https://github.com/wolfyeva/TrackNetV2/actions/workflows/cpu-tests.yml/badge.svg?branch=main)](https://github.com/wolfyeva/TrackNetV2/actions/workflows/cpu-tests.yml)
+
 Track a badminton shuttlecock with PyTorch. Given an MP4 or AVI video, TrackNetV2 writes an annotated video and a CSV with one row per frame.
 
 [Quick start](#quick-start) · [Pretrained weights](#pretrained-weights) · [Example CSV](examples/rally_ball.csv) · [Training and evaluation](docs/training.md) · [Labeling tool](#labeling-tool)
@@ -96,9 +98,14 @@ Windows paths can use either slash. If you see a `parse.parse` error, update to 
 
 ## Tests and support
 
-With PyTorch and the packages above installed, run the dataset, coordinate mapping and training resume tests on CPU without downloading videos or weights.
+Every push runs the [CPU test suite](.github/workflows/cpu-tests.yml) on Ubuntu and Windows with Python 3.12. It checks dataset paths, video preprocessing, coordinate mapping, trajectory rendering, model input layouts and training recovery. The tests use synthetic data and need no GPU, videos or pretrained weights.
+
+To run the same checks locally, use a fresh Python 3.12 environment. If you already have the dependencies from the quick start, skip the install commands and run the last line.
 
 ```shell
+python -m pip install torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements.txt
+python -m pip check
 python -m unittest discover -s tests -v
 ```
 

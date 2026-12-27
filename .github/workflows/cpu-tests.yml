@@ -1,0 +1,41 @@
+name: CPU tests
+
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: CPU tests on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    env:
+      MPLBACKEND: Agg
+      OMP_NUM_THREADS: '2'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v6.3.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            .github/workflows/cpu-tests.yml
+      - name: Install CPU-only PyTorch
+        run: python -m pip install torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
+      - name: Install project dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check dependencies
+        run: python -m pip check
+      - name: Verify CPU build
+        run: python -c "import torch; print(torch.__version__); assert torch.version.cuda is None and not torch.cuda.is_available()"
+      - name: Run CPU tests
+        run: python -m unittest discover -s tests -v
